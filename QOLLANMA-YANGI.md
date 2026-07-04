@@ -1,0 +1,57 @@
+# 🤖 Bot Yangilanishlari — Xabarnomalar va Ombor
+
+## Nima o'zgardi
+
+### 1. 📦 Ombor ko'rinishi yaxshilandi
+- Kasr sonlar to'g'ri ko'rinadi (0.5 kg endi 1 ga aylanmaydi)
+- Har mahsulot uchun: miqdor × narx = jami qiymat
+- Pastda umumiy "Ombor jami qiymati"
+
+### 2. 🔔 Real-time xabarnomalar (YANGI!)
+Endi botga kirgan ferma egasiga **darhol** xabar keladi:
+- 📥 Omborga kirim tushganda (masalan yem sotib olinganda)
+- 📤 Ombordan chiqim bo'lganda (yem/dori berilganda)
+- 💰 Yangi sotuv qilinganda
+- 💸 Yangi harajat kiritilganda
+
+Bu o'zgarishlar **saytda, Flutter ilovada yoki botning o'zida** qilinishidan qat'iy nazar ishlaydi — chunki barchasi bitta Firebase bazasini kuzatadi.
+
+### 3. 🌙 Kunlik kechqurungi hisobot (YANGI!)
+Har kuni soat **21:00** da (Toshkent vaqti) o'sha kunlik barcha harakatlar jamlanib, bitta xabar sifatida yuboriladi:
+- Kirim/chiqim ro'yxati va qiymati
+- Sotuvlar ro'yxati
+- Harajatlar ro'yxati
+- Kunlik sof foyda
+
+Agar o'sha kuni hech qanday harakat bo'lmasa — xabar yuborilmaydi.
+
+---
+
+## ⚠️ Muhim: Faqat SIZ (ferma egasi) xabarnoma olasiz
+
+Botga kim login qilsa, o'sha xabarnoma oladi. Hozircha faqat egasi login qila oladi (ishchi login funksiyasi botda yo'q).
+
+---
+
+## Texnik ma'lumot
+
+- Xabarnomalar Firestore'ning **real-time watch** funksiyasi orqali ishlaydi
+- Bot qayta ishga tushganda (Railway qayta deploy qilganda) ham, oldingi ulanishlar **avtomatik tiklanadi**
+- Yangi Firestore kolleksiyasi: `botUlanish` (chat_id ↔ farm_id bog'lanishi uchun, xabarnoma yo'naltirish maqsadida)
+
+---
+
+## O'rnatish
+
+1. `bot.py` va `firebase_db.py` ni almashtiring
+2. `requirements.txt` ni ham yangilang (tzdata qo'shildi — vaqt zonasi uchun)
+3. GitHub'ga yuklang, Railway avtomatik qayta deploy qiladi
+
+---
+
+## Sinash
+
+1. Botga kiring (`/start`)
+2. Saytda yoki ilovada birror harakat qiling (masalan yem bering)
+3. Bir necha soniyada botdan xabar kelishi kerak ✅
+4. Kechqurun soat 21:00 da kunlik hisobot kelishini kuting (yoki test uchun `KUNLIK_SOAT` ni bot.py da hozirgi soatga o'zgartirib sinab ko'rishingiz mumkin)

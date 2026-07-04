@@ -113,6 +113,57 @@ def ombor_ol(farm_id):
     return [m for m in mahsulotlar if m.get("miqdor", 0) > 0]
 
 
+def mahsulot_narxi_topish(farm_id, nomi, turi):
+    """Mahsulotning hozirgi narxini topish (nomi+turi bo'yicha)."""
+    db = get_db()
+    docs = db.collection("farms").document(farm_id).collection("ombor") \
+        .where("nomi", "==", nomi).where("turi", "==", turi).limit(1).stream()
+    for d in docs:
+        return d.to_dict().get("narxi", 0)
+    return 0
+
+
+# ============================================================
+# BOT ULANISHI (chat_id <-> farm_id, xabarnomalar uchun)
+# ============================================================
+
+def bot_ulanish_saqla(chat_id, farm_id, farm_nomi, uid):
+    """Foydalanuvchi botga kirganda ulanishni saqlaydi (xabarnoma yuborish uchun)."""
+    db = get_db()
+    db.collection("botUlanish").document(str(chat_id)).set({
+        "chatId": chat_id, "farmId": farm_id, "farmNomi": farm_nomi, "uid": uid,
+    })
+
+
+def bot_ulanish_ochir(chat_id):
+    """Foydalanuvchi chiqqanda ulanishni o'chiradi."""
+    db = get_db()
+    db.collection("botUlanish").document(str(chat_id)).delete()
+
+
+def bot_ulanishlar_ol():
+    """Hamma saqlangan bot ulanishlarini olish (bot qayta ishga tushganda)."""
+    db = get_db()
+    docs = db.collection("botUlanish").stream()
+    return [d.to_dict() for d in docs]
+
+
+def kunlik_harakatlar(farm_id, sana):
+    """Berilgan sanadagi ombor harakati, sotuv va harajatlarni olish (kunlik hisobot uchun)."""
+    db = get_db()
+
+    def _sana_boyicha(bolim):
+        docs = db.collection("farms").document(farm_id).collection(bolim) \
+            .where("sana", "==", sana).stream()
+        return [d.to_dict() for d in docs]
+
+    return {
+        "omborHarakat": _sana_boyicha("omborHarakat"),
+        "sotuv": _sana_boyicha("sotuv"),
+        "harajatlar": _sana_boyicha("harajatlar"),
+    }
+
+
 def _bugun():
     from datetime import date
     return date.today().isoformat()

@@ -8,10 +8,14 @@ Funksiyalar:
 - Ombor qoldiqlari
 - Sotuv qo'shish
 - Harajat qo'shish
+- Real-time xabarnomalar (ombor/sotuv/harajat o'zgarganda)
+- Kunlik kechqurungi jamlanma hisobot
 """
 import os
 import asyncio
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, F
@@ -38,6 +42,212 @@ dp = Dispatcher(storage=MemoryStorage())
 
 # Foydalanuvchi sessiyalari (telegram_id -> {farm_id, farm_nomi})
 sessions = {}
+
+TASHKENT_TZ = ZoneInfo("Asia/Tashkent")
+KUNLIK_SOAT = 21  # kunlik jamlanma har kuni shu soatda yuboriladi
+
+# Asosiy asyncio event loop (boshqa thread'lardan xabar yuborish uchun)
+MAIN_LOOP = None
+# Faol Firestore tinglovchilar: chat_id -> [watch1, watch2, watch3]
+faol_tinglovchilar = {}
+
+
+# ============================================================
+# REAL-TIME XABARNOMALAR
+# ============================================================
+
+def _real_vaqt_xabar(chat_id, matn):
+    """Firestore listener boshqa thread'da ishlaydi — asosiy loop orqali xabar yuboramiz."""
+    if MAIN_LOOP is None:
+        return
+    asyncio.run_coroutine_threadsafe(_xabar_yubor_async(chat_id, matn), MAIN_LOOP)
+
+
+async def _xabar_yubor_async(chat_id, matn):
+    try:
+        await bot.send_message(chat_id, matn, parse_mode="HTML")
+    except Exception as e:
+        logging.error(f"Xabar yuborishda xato ({chat_id}): {e}")
+
+
+def _ombor_harakat_ozgardi(changes, chat_id, farm_id):
+    for change in changes:
+        if change.type.name != "ADDED":
+            continue
+        d = change.document.to_dict()
+        miqdor = d.get("miqdor", 0) or 0
+        narxi = fdb.mahsulot_narxi_topish(farm_id, d.get("nomi"), d.get("turi"))
+        qiymat = miqdor * narxi
+        if d.get("yonalish") == "kirim":
+            qayer = f"\n📍 {d.get('qayerdan')}" if d.get("qayerdan") else ""
+            matn = (f"📥 <b>Omborga kirim tushdi</b>\n"
+                    f"{d.get('nomi')}: {miqdor:g} {d.get('birlik','dona')}{qayer}\n"
+                    f"💰 {qiymat:,.0f} so'mlik")
+        else:
+            qayer = f"\n📍 {d.get('qayerga')}" if d.get("qayerga") else ""
+            matn = (f"📤 <b>Ombordan chiqim bo'ldi</b>\n"
+                    f"{d.get('nomi')}: {miqdor:g} {d.get('birlik','dona')}{qayer}\n"
+                    f"💰 {qiymat:,.0f} so'mlik")
+        _real_vaqt_xabar(chat_id, matn)
+
+
+def _sotuv_ozgardi(changes, chat_id, farm_id):
+    for change in changes:
+        if change.type.name != "ADDED":
+            continue
+        d = change.document.to_dict()
+        soni = d.get("soni", 0) or 0
+        narxi = d.get("narxi", 0) or 0
+        jami = d.get("jami", soni * narxi) or 0
+        xaridor = f"\n👤 {d.get('xaridorIsmi')}" if d.get("xaridorIsmi") else ""
+        matn = (f"💰 <b>Yangi sotuv!</b>\n"
+                f"{d.get('nomi')}: {soni:g} ta × {narxi:,.0f} so'mdan\n"
+                f"Jami: <b>{jami:,.0f} so'm</b>{xaridor}")
+        _real_vaqt_xabar(chat_id, matn)
+
+
+def _harajat_ozgardi(changes, chat_id, farm_id):
+    for change in changes:
+        if change.type.name != "ADDED":
+            continue
+        d = change.document.to_dict()
+        izoh = f"\n📝 {d.get('izoh')}" if d.get("izoh") else ""
+        matn = (f"💸 <b>Yangi harajat</b>\n"
+                f"{d.get('turi')}: <b>{d.get('summa', 0):,.0f} so'm</b>{izoh}")
+        _real_vaqt_xabar(chat_id, matn)
+
+
+def tinglashni_boshlash(chat_id, farm_id):
+    """Ferma uchun real-time Firestore tinglovchilarni ishga tushiradi."""
+    if chat_id in faol_tinglovchilar:
+        return  # allaqachon tinglanmoqda
+    db = fdb.get_db()
+    # Har bir tinglovchi birinchi chaqirilganda BARCHA mavjud hujjatlarni "ADDED" deb beradi —
+    # buni e'tiborsiz qoldirish uchun flag ishlatamiz (faqat haqiqiy YANGI hujjatlarga reaksiya)
+    holat = {"ombor": True, "sotuv": True, "harajat": True}
+
+    def ombor_cb(col_snap, changes, read_time):
+        if holat["ombor"]:
+            holat["ombor"] = False
+            return
+        _ombor_harakat_ozgardi(changes, chat_id, farm_id)
+
+    def sotuv_cb(col_snap, changes, read_time):
+        if holat["sotuv"]:
+            holat["sotuv"] = False
+            return
+        _sotuv_ozgardi(changes, chat_id, farm_id)
+
+    def harajat_cb(col_snap, changes, read_time):
+        if holat["harajat"]:
+            holat["harajat"] = False
+            return
+        _harajat_ozgardi(changes, chat_id, farm_id)
+
+    w1 = db.collection("farms").document(farm_id).collection("omborHarakat").on_snapshot(ombor_cb)
+    w2 = db.collection("farms").document(farm_id).collection("sotuv").on_snapshot(sotuv_cb)
+    w3 = db.collection("farms").document(farm_id).collection("harajatlar").on_snapshot(harajat_cb)
+    faol_tinglovchilar[chat_id] = [w1, w2, w3]
+    logging.info(f"Xabarnoma tinglovchilari ishga tushdi: chat={chat_id}, farm={farm_id}")
+
+
+def tinglashni_toxtat(chat_id):
+    """Chiqishda tinglovchilarni to'xtatadi."""
+    watchers = faol_tinglovchilar.pop(chat_id, [])
+    for w in watchers:
+        try:
+            w.unsubscribe()
+        except Exception:
+            pass
+
+
+# ============================================================
+# KUNLIK KECHQURUNGI JAMLANMA HISOBOT
+# ============================================================
+
+async def kunlik_hisobot_yubor(chat_id, farm_id, farm_nomi):
+    bugun = fdb._bugun()
+    malumot = fdb.kunlik_harakatlar(farm_id, bugun)
+    kirim = [h for h in malumot["omborHarakat"] if h.get("yonalish") == "kirim"]
+    chiqim = [h for h in malumot["omborHarakat"] if h.get("yonalish") == "chiqim"]
+    sotuvlar = malumot["sotuv"]
+    harajatlar = malumot["harajatlar"]
+
+    if not (kirim or chiqim or sotuvlar or harajatlar):
+        return  # bugun hech qanday harakat bo'lmagan — yubormaymiz
+
+    narx_keshi = {}
+    def narx_ol(nomi, turi):
+        key = (nomi, turi)
+        if key not in narx_keshi:
+            narx_keshi[key] = fdb.mahsulot_narxi_topish(farm_id, nomi, turi)
+        return narx_keshi[key]
+
+    hozir = datetime.now(TASHKENT_TZ)
+    matn = f"🌙 <b>Kunlik hisobot</b> — {farm_nomi}\n📅 {hozir.strftime('%d.%m.%Y')}\n\n"
+
+    if kirim:
+        matn += "📥 <b>Omborga kirim:</b>\n"
+        jami = 0
+        for k in kirim:
+            qiymat = (k.get("miqdor", 0) or 0) * narx_ol(k.get("nomi"), k.get("turi"))
+            jami += qiymat
+            matn += f"  • {k.get('nomi')}: {k.get('miqdor', 0):g} {k.get('birlik','dona')} — {qiymat:,.0f} so'm\n"
+        matn += f"  <b>Jami kirim: {jami:,.0f} so'm</b>\n\n"
+
+    if chiqim:
+        matn += "📤 <b>Ombordan chiqim:</b>\n"
+        jami = 0
+        for c in chiqim:
+            qiymat = (c.get("miqdor", 0) or 0) * narx_ol(c.get("nomi"), c.get("turi"))
+            jami += qiymat
+            qayer = f" ({c.get('qayerga')})" if c.get("qayerga") else ""
+            matn += f"  • {c.get('nomi')}: {c.get('miqdor', 0):g} {c.get('birlik','dona')}{qayer} — {qiymat:,.0f} so'm\n"
+        matn += f"  <b>Jami chiqim: {jami:,.0f} so'm</b>\n\n"
+
+    if sotuvlar:
+        matn += "💰 <b>Sotuvlar:</b>\n"
+        jami = 0
+        for sv in sotuvlar:
+            jami += sv.get("jami", 0) or 0
+            matn += f"  • {sv.get('nomi')}: {sv.get('soni', 0):g} ta × {sv.get('narxi', 0):,.0f} = {sv.get('jami', 0):,.0f} so'm\n"
+        matn += f"  <b>Jami sotuv: {jami:,.0f} so'm</b>\n\n"
+
+    if harajatlar:
+        matn += "💸 <b>Harajatlar:</b>\n"
+        jami = 0
+        for h in harajatlar:
+            jami += h.get("summa", 0) or 0
+            izoh = f" ({h.get('izoh')})" if h.get("izoh") else ""
+            matn += f"  • {h.get('turi')}: {h.get('summa', 0):,.0f} so'm{izoh}\n"
+        matn += f"  <b>Jami harajat: {jami:,.0f} so'm</b>\n\n"
+
+    daromad = sum(sv.get("jami", 0) or 0 for sv in sotuvlar)
+    harajat = sum(h.get("summa", 0) or 0 for h in harajatlar)
+    matn += f"📊 Bugungi foyda: <b>{daromad - harajat:,.0f} so'm</b>"
+
+    try:
+        await bot.send_message(chat_id, matn, parse_mode="HTML")
+    except Exception as e:
+        logging.error(f"Kunlik hisobot yuborishda xato ({chat_id}): {e}")
+
+
+async def kunlik_hisobot_loop():
+    """Har kuni belgilangan soatda (KUNLIK_SOAT) barcha ulangan fermalarga jamlanma yuboradi."""
+    yuborilgan = {}  # chat_id -> oxirgi yuborilgan sana (str)
+    while True:
+        try:
+            hozir = datetime.now(TASHKENT_TZ)
+            if hozir.hour == KUNLIK_SOAT:
+                bugun = hozir.date().isoformat()
+                for u in fdb.bot_ulanishlar_ol():
+                    chat_id = u.get("chatId")
+                    if yuborilgan.get(chat_id) != bugun:
+                        await kunlik_hisobot_yubor(chat_id, u.get("farmId"), u.get("farmNomi", "Ferma"))
+                        yuborilgan[chat_id] = bugun
+        except Exception as e:
+            logging.error(f"Kunlik hisobot sikli xatosi: {e}")
+        await asyncio.sleep(60)  # har daqiqada tekshiradi
 
 
 # ============================================================
@@ -160,9 +370,14 @@ async def login_parol(message: Message, state: FSMContext):
         "farm_nomi": ferma.get("nomi", "Ferma"),
         "uid": uid,
     }
+    # Xabarnomalar uchun ulanishni saqlash va real-time tinglashni boshlash
+    fdb.bot_ulanish_saqla(message.from_user.id, ferma["id"], ferma.get("nomi", "Ferma"), uid)
+    tinglashni_boshlash(message.from_user.id, ferma["id"])
+
     await state.clear()
     await message.answer(
-        f"✅ Muvaffaqiyatli kirdingiz!\n🐔 Ferma: <b>{ferma.get('nomi')}</b>",
+        f"✅ Muvaffaqiyatli kirdingiz!\n🐔 Ferma: <b>{ferma.get('nomi')}</b>\n\n"
+        f"🔔 Endi ombor/sotuv/harajat o'zgarishlari haqida xabarnoma olasiz.",
         reply_markup=asosiy_menu(), parse_mode="HTML",
     )
 
@@ -173,6 +388,8 @@ async def login_parol(message: Message, state: FSMContext):
 @dp.message(F.text == "🚪 Chiqish")
 async def chiqish(message: Message, state: FSMContext):
     sessions.pop(message.from_user.id, None)
+    fdb.bot_ulanish_ochir(message.from_user.id)
+    tinglashni_toxtat(message.from_user.id)
     await state.clear()
     await message.answer("🚪 Chiqdingiz. Qayta kirish uchun /start bosing.", reply_markup=ReplyKeyboardRemove())
 
@@ -235,9 +452,18 @@ async def ombor(message: Message):
 
     ikon = {"Yem": "🌾", "Dori": "💊", "Tuxum": "🥚", "ZotTuxum": "🧬", "Gosht": "🥩"}
     matn = f"📦 <b>OMBOR — {s['farm_nomi']}</b>\n\n"
+    jami_qiymat = 0
     for m in mahsulotlar:
         i = ikon.get(m.get("turi"), "📦")
-        matn += f"{i} {m.get('nomi')}: <b>{m.get('miqdor')} {m.get('birlik', 'dona')}</b>\n"
+        miqdor = m.get("miqdor", 0) or 0
+        narxi = m.get("narxi", 0) or 0
+        birlik = m.get("birlik", "dona")
+        qiymat = miqdor * narxi
+        jami_qiymat += qiymat
+        matn += f"{i} <b>{m.get('nomi')}</b>\n"
+        matn += f"    {miqdor:g} {birlik} × {narxi:,.0f} so'm = <b>{qiymat:,.0f} so'm</b>\n\n"
+
+    matn += f"💰 <b>Ombor jami qiymati: {jami_qiymat:,.0f} so'm</b>"
 
     await message.answer(matn, parse_mode="HTML")
 
@@ -447,8 +673,32 @@ async def boshqa(message: Message):
 # ISHGA TUSHIRISH
 # ============================================================
 async def main():
+    global MAIN_LOOP
+    MAIN_LOOP = asyncio.get_running_loop()
+
     fdb.init_firebase()
     logging.info("Firebase ulandi. Bot ishga tushdi...")
+
+    # Bot qayta ishga tushganda oldingi ulanishlarni tiklaymiz (xabarnoma uzilmasin)
+    try:
+        for u in fdb.bot_ulanishlar_ol():
+            chat_id = u.get("chatId")
+            farm_id = u.get("farmId")
+            if not chat_id or not farm_id:
+                continue
+            sessions[chat_id] = {
+                "farm_id": farm_id,
+                "farm_nomi": u.get("farmNomi", "Ferma"),
+                "uid": u.get("uid"),
+            }
+            tinglashni_boshlash(chat_id, farm_id)
+        logging.info(f"{len(faol_tinglovchilar)} ta ulanish tiklandi.")
+    except Exception as e:
+        logging.error(f"Ulanishlarni tiklashda xato: {e}")
+
+    # Kunlik jamlanma hisobot siklini fonda ishga tushirish
+    asyncio.create_task(kunlik_hisobot_loop())
+
     await dp.start_polling(bot)
 
 
