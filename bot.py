@@ -53,6 +53,123 @@ faol_tinglovchilar = {}
 
 
 # ============================================================
+# ZANJIR KUZATUVI (Inkubator -> Brooder -> Osish -> Yetilish -> Tuxum/Zot)
+# ============================================================
+
+# Kuzatiladigan xona kolleksiyalari: (kolleksiya, maydon, bolim_nomi, ikon)
+KUZATILUVCHI_XONALAR = [
+    ("brooder", "jojalar", "Brooder", "🐤"),
+    ("osishDavri", "tovuqlar", "Osish davri", "🐔"),
+    ("yetilishTovuq", "turlar", "Yetilish (tovuq)", "🐔"),
+    ("yetilishXoroz", "turlar", "Yetilish (xoroz)", "🐓"),
+    ("tuxumXona", "turlar", "Tuxum xona", "🐔"),
+    ("zotXona", "turlar", "Zot xona", "🧬"),
+]
+
+# Oldingi holatni saqlash uchun kesh: {(chat_id, bolim, doc_id): {turi: soni}} yoki {(chat_id, "ink_t"/"ink_c", doc_id): uzunlik}
+_oldingi_holat = {}
+
+
+def _royxatni_lugatga(royxat):
+    """[{turi, soni}, ...] ro'yxatini {turi: jami_soni} lug'atiga aylantiradi."""
+    lugat = {}
+    for item in (royxat or []):
+        turi = item.get("turi")
+        if turi is None:
+            continue
+        lugat[turi] = lugat.get(turi, 0) + (item.get("soni", 0) or 0)
+    return lugat
+
+
+def _xona_ozgarishi(changes, chat_id, bolim, maydon, bolim_nomi, ikon):
+    """Brooder/Osish/Yetilish/Tuxum/Zot xonalaridagi son o'zgarishini kuzatadi."""
+    for change in changes:
+        doc_id = change.document.id
+        d = change.document.to_dict()
+        xona_nomi = d.get("nomi", bolim_nomi)
+        yangi_lugat = _royxatni_lugatga(d.get(maydon))
+        kalit = (chat_id, bolim, doc_id)
+
+        if change.type.name == "ADDED":
+            # Dastlabki yuklashda yoki yangi xona ochilganda — kesh yozamiz, xabar YO'Q
+            _oldingi_holat[kalit] = yangi_lugat
+            continue
+
+        if change.type.name != "MODIFIED":
+            continue
+
+        eski_lugat = _oldingi_holat.get(kalit, {})
+        _oldingi_holat[kalit] = yangi_lugat
+
+        for turi in set(eski_lugat) | set(yangi_lugat):
+            eski = eski_lugat.get(turi, 0)
+            yangi = yangi_lugat.get(turi, 0)
+            farq = yangi - eski
+            if farq > 0:
+                matn = (f"➕ <b>{xona_nomi}</b> ({bolim_nomi})\n"
+                        f"{ikon} {turi}: <b>+{farq:g}</b> ta qo'shildi (jami {yangi:g} ta)")
+                _real_vaqt_xabar(chat_id, matn)
+            elif farq < 0:
+                matn = (f"➖ <b>{xona_nomi}</b> ({bolim_nomi})\n"
+                        f"{ikon} {turi}: <b>{farq:g}</b> ta chiqdi (qoldi {yangi:g} ta)")
+                _real_vaqt_xabar(chat_id, matn)
+
+
+def _inkubator_ozgardi(changes, chat_id):
+    """Inkubatorga tuxum qo'yilishi va jo'ja chiqarilishini kuzatadi."""
+    for change in changes:
+        doc_id = change.document.id
+        d = change.document.to_dict()
+        xona_nomi = d.get("nomi", "Inkubator")
+        tuxumlar = d.get("tuxumlar") or []
+        chiqarilganlar = d.get("chiqarilganlar") or []
+        kalit_t = (chat_id, "ink_tuxum", doc_id)
+        kalit_c = (chat_id, "ink_chiq", doc_id)
+
+        if change.type.name == "ADDED":
+            _oldingi_holat[kalit_t] = len(tuxumlar)
+            _oldingi_holat[kalit_c] = len(chiqarilganlar)
+            continue
+
+        if change.type.name != "MODIFIED":
+            continue
+
+        eski_t_len = _oldingi_holat.get(kalit_t, 0)
+        eski_c_len = _oldingi_holat.get(kalit_c, 0)
+        # Ro'yxat qisqarsa (bo'shatilsa) manfiy indeksdan qochish uchun 0 ga tenglaymiz
+        eski_t_len = min(eski_t_len, len(tuxumlar))
+        eski_c_len = min(eski_c_len, len(chiqarilganlar))
+        _oldingi_holat[kalit_t] = len(tuxumlar)
+        _oldingi_holat[kalit_c] = len(chiqarilganlar)
+
+        # Yangi qo'yilgan tuxumlar
+        for yangi in tuxumlar[eski_t_len:]:
+            soni = yangi.get("soni", 0) or 0
+            turi = yangi.get("turi", "")
+            manba = yangi.get("manba", "")
+            narxi = yangi.get("narxi", 0) or 0
+            if manba == "tashqari" and narxi > 0:
+                jami = soni * narxi
+                matn = (f"🥚 <b>{xona_nomi}</b> ga tuxum qo'yildi\n"
+                        f"{turi}: {soni:g} dona (tashqaridan)\n"
+                        f"💰 {narxi:,.0f} so'mdan — jami {jami:,.0f} so'm")
+            elif manba == "ombor":
+                matn = (f"🥚 <b>{xona_nomi}</b> ga tuxum qo'yildi\n"
+                        f"{turi}: {soni:g} dona (ombordan)")
+            else:
+                matn = f"🥚 <b>{xona_nomi}</b> ga tuxum qo'yildi\n{turi}: {soni:g} dona"
+            _real_vaqt_xabar(chat_id, matn)
+
+        # Yangi chiqarilgan (jo'jaga aylangan) yozuvlar
+        for yangi in chiqarilganlar[eski_c_len:]:
+            soni = yangi.get("soni", 0) or 0
+            turi = yangi.get("turi", "")
+            matn = (f"🐣 <b>{xona_nomi}</b> dan jo'ja chiqarildi\n"
+                    f"{turi}: {soni:g} dona → Brooderga")
+            _real_vaqt_xabar(chat_id, matn)
+
+
+# ============================================================
 # REAL-TIME XABARNOMALAR
 # ============================================================
 
@@ -122,8 +239,10 @@ def tinglashni_boshlash(chat_id, farm_id):
     if chat_id in faol_tinglovchilar:
         return  # allaqachon tinglanmoqda
     db = fdb.get_db()
-    # Har bir tinglovchi birinchi chaqirilganda BARCHA mavjud hujjatlarni "ADDED" deb beradi —
-    # buni e'tiborsiz qoldirish uchun flag ishlatamiz (faqat haqiqiy YANGI hujjatlarga reaksiya)
+    watchers = []
+
+    # --- Ombor harakati, sotuv, harajat (append-only kolleksiyalar) ---
+    # Bular birinchi snapshot'da BARCHA tarixni "ADDED" deb beradi — buni o'tkazib yuborish kerak
     holat = {"ombor": True, "sotuv": True, "harajat": True}
 
     def ombor_cb(col_snap, changes, read_time):
@@ -144,21 +263,36 @@ def tinglashni_boshlash(chat_id, farm_id):
             return
         _harajat_ozgardi(changes, chat_id, farm_id)
 
-    w1 = db.collection("farms").document(farm_id).collection("omborHarakat").on_snapshot(ombor_cb)
-    w2 = db.collection("farms").document(farm_id).collection("sotuv").on_snapshot(sotuv_cb)
-    w3 = db.collection("farms").document(farm_id).collection("harajatlar").on_snapshot(harajat_cb)
-    faol_tinglovchilar[chat_id] = [w1, w2, w3]
-    logging.info(f"Xabarnoma tinglovchilari ishga tushdi: chat={chat_id}, farm={farm_id}")
+    watchers.append(db.collection("farms").document(farm_id).collection("omborHarakat").on_snapshot(ombor_cb))
+    watchers.append(db.collection("farms").document(farm_id).collection("sotuv").on_snapshot(sotuv_cb))
+    watchers.append(db.collection("farms").document(farm_id).collection("harajatlar").on_snapshot(harajat_cb))
+
+    # --- Inkubator (tuxum qo'yish / jo'ja chiqarish) ---
+    def inkubator_cb(col_snap, changes, read_time):
+        _inkubator_ozgardi(changes, chat_id)
+    watchers.append(db.collection("farms").document(farm_id).collection("inkubatorlar").on_snapshot(inkubator_cb))
+
+    # --- Zanjirdagi qolgan xonalar (Brooder, Osish, Yetilish, Tuxum, Zot) ---
+    for kolleksiya, maydon, bolim_nomi, ikon in KUZATILUVCHI_XONALAR:
+        def qosh_cb(col_snap, changes, read_time, k=kolleksiya, m=maydon, bn=bolim_nomi, ik=ikon):
+            _xona_ozgarishi(changes, chat_id, k, m, bn, ik)
+        watchers.append(db.collection("farms").document(farm_id).collection(kolleksiya).on_snapshot(qosh_cb))
+
+    faol_tinglovchilar[chat_id] = watchers
+    logging.info(f"Xabarnoma tinglovchilari ishga tushdi: chat={chat_id}, farm={farm_id}, jami={len(watchers)} kolleksiya")
 
 
 def tinglashni_toxtat(chat_id):
-    """Chiqishda tinglovchilarni to'xtatadi."""
+    """Chiqishda tinglovchilarni to'xtatadi va keshni tozalaydi."""
     watchers = faol_tinglovchilar.pop(chat_id, [])
     for w in watchers:
         try:
             w.unsubscribe()
         except Exception:
             pass
+    # Shu chat uchun saqlangan oldingi-holat keshini tozalash
+    for kalit in [k for k in _oldingi_holat if k[0] == chat_id]:
+        _oldingi_holat.pop(kalit, None)
 
 
 # ============================================================
@@ -258,6 +392,11 @@ class Login(StatesGroup):
     parol = State()
 
 
+class IshchiLogin(StatesGroup):
+    login = State()
+    parol = State()
+
+
 class SotuvQosh(StatesGroup):
     mahsulot = State()
     soni = State()
@@ -274,15 +413,37 @@ class HarajatQosh(StatesGroup):
 # ============================================================
 # KLAVIATURALAR
 # ============================================================
-def asosiy_menu():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📊 Hisobot"), KeyboardButton(text="📦 Ombor")],
-            [KeyboardButton(text="💰 Sotuv qo'shish"), KeyboardButton(text="💸 Harajat qo'shish")],
-            [KeyboardButton(text="🚪 Chiqish")],
-        ],
-        resize_keyboard=True,
-    )
+def asosiy_menu(session=None):
+    """Egasi uchun to'liq menyu, ishchi uchun faqat ruxsat berilgan bo'limlar."""
+    barcha = [
+        ("📊 Hisobot", "hisobotlar"),
+        ("📦 Ombor", "ombor"),
+        ("💰 Sotuv qo'shish", "sotuv"),
+        ("💸 Harajat qo'shish", "harajatlar"),
+    ]
+    if session and session.get("is_worker"):
+        ruxsat = session.get("ruxsatlar", {}) or {}
+        tugmalar = [KeyboardButton(text=t) for t, kalit in barcha if ruxsat.get(kalit)]
+    else:
+        tugmalar = [KeyboardButton(text=t) for t, _ in barcha]
+
+    qatorlar = [tugmalar[i:i + 2] for i in range(0, len(tugmalar), 2)]
+    qatorlar.append([KeyboardButton(text="🚪 Chiqish")])
+    return ReplyKeyboardMarkup(keyboard=qatorlar, resize_keyboard=True)
+
+
+def ruxsat_bormi(session, kalit):
+    """Ishchi uchun ruxsatni tekshiradi. Egasi uchun har doim True."""
+    if not session or not session.get("is_worker"):
+        return True
+    return bool((session.get("ruxsatlar") or {}).get(kalit))
+
+
+def kirish_tanlash_tugmalari():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👑 Egasi", callback_data="kirish_egasi")],
+        [InlineKeyboardButton(text="👷 Ishchi", callback_data="kirish_ishchi")],
+    ])
 
 
 def bekor_btn():
@@ -300,17 +461,36 @@ async def start_cmd(message: Message, state: FSMContext):
     await state.clear()
     tid = message.from_user.id
     if tid in sessions:
+        s = sessions[tid]
         await message.answer(
-            f"🐔 Xush kelibsiz!\nFerma: <b>{sessions[tid]['farm_nomi']}</b>",
-            reply_markup=asosiy_menu(), parse_mode="HTML",
+            f"🐔 Xush kelibsiz!\nFerma: <b>{s['farm_nomi']}</b>",
+            reply_markup=asosiy_menu(s), parse_mode="HTML",
         )
     else:
         await message.answer(
-            "🐔 <b>Ferma Boshqaruv Tizimi</b>\n\n"
-            "Davom etish uchun ferma egasining email manzilini kiriting:",
-            parse_mode="HTML", reply_markup=ReplyKeyboardRemove(),
+            "🐔 <b>Ferma Boshqaruv Tizimi</b>\n\nQanday kirasiz?",
+            parse_mode="HTML", reply_markup=kirish_tanlash_tugmalari(),
         )
-        await state.set_state(Login.email)
+
+
+@dp.callback_query(F.data == "kirish_egasi")
+async def kirish_egasi_cb(call: CallbackQuery, state: FSMContext):
+    await call.message.answer(
+        "👑 <b>Egasi sifatida kirish</b>\n\nEmail manzilingizni kiriting:",
+        parse_mode="HTML", reply_markup=ReplyKeyboardRemove(),
+    )
+    await state.set_state(Login.email)
+    await call.answer()
+
+
+@dp.callback_query(F.data == "kirish_ishchi")
+async def kirish_ishchi_cb(call: CallbackQuery, state: FSMContext):
+    await call.message.answer(
+        "👷 <b>Ishchi sifatida kirish</b>\n\nLoginingizni kiriting:",
+        parse_mode="HTML", reply_markup=ReplyKeyboardRemove(),
+    )
+    await state.set_state(IshchiLogin.login)
+    await call.answer()
 
 
 @dp.message(Login.email)
@@ -378,7 +558,63 @@ async def login_parol(message: Message, state: FSMContext):
     await message.answer(
         f"✅ Muvaffaqiyatli kirdingiz!\n🐔 Ferma: <b>{ferma.get('nomi')}</b>\n\n"
         f"🔔 Endi ombor/sotuv/harajat o'zgarishlari haqida xabarnoma olasiz.",
-        reply_markup=asosiy_menu(), parse_mode="HTML",
+        reply_markup=asosiy_menu(sessions[message.from_user.id]), parse_mode="HTML",
+    )
+
+
+# ============================================================
+# ISHCHI LOGIN
+# ============================================================
+@dp.message(IshchiLogin.login)
+async def ishchi_login_kirit(message: Message, state: FSMContext):
+    await state.update_data(login=message.text.strip())
+    await message.answer("🔒 Endi parolni kiriting:")
+    await state.set_state(IshchiLogin.parol)
+
+
+@dp.message(IshchiLogin.parol)
+async def ishchi_parol_kirit(message: Message, state: FSMContext):
+    data = await state.get_data()
+    login = data["login"]
+    parol = message.text.strip()
+
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    ishchi = fdb.ishchi_kirish(login, parol)
+    if not ishchi:
+        await message.answer(
+            "❌ Login yoki parol noto'g'ri. Qaytadan urinish uchun /start bosing.",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await state.clear()
+        return
+
+    if not ishchi.get("farmId"):
+        await message.answer(
+            "⚠️ Bu ishchi eski usulda yaratilgan. Ferma egasi ishchini o'chirib, qayta qo'shishi kerak.",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await state.clear()
+        return
+
+    sessions[message.from_user.id] = {
+        "farm_id": ishchi["farmId"],
+        "farm_nomi": ishchi.get("farmNomi", "Ferma"),
+        "is_worker": True,
+        "ruxsatlar": ishchi.get("ruxsatlar", {}) or {},
+        "ism": ishchi.get("ism", ""),
+    }
+    await state.clear()
+
+    ism = ishchi.get("ism", "")
+    await message.answer(
+        f"✅ Xush kelibsiz{', ' + ism if ism else ''}!\n"
+        f"🐔 Ferma: <b>{ishchi.get('farmNomi')}</b>\n"
+        f"👷 Siz ishchi sifatida kirdingiz.",
+        reply_markup=asosiy_menu(sessions[message.from_user.id]), parse_mode="HTML",
     )
 
 
@@ -409,6 +645,9 @@ async def hisobot(message: Message):
     s = tekshir(message)
     if not s:
         await message.answer("Avval /start bosib kiring.")
+        return
+    if not ruxsat_bormi(s, "hisobotlar"):
+        await message.answer("⛔ Sizda bu bo'limga ruxsat yo'q.")
         return
 
     h = fdb.hisobot_ol(s["farm_id"])
@@ -444,6 +683,9 @@ async def ombor(message: Message):
     if not s:
         await message.answer("Avval /start bosib kiring.")
         return
+    if not ruxsat_bormi(s, "ombor"):
+        await message.answer("⛔ Sizda bu bo'limga ruxsat yo'q.")
+        return
 
     mahsulotlar = fdb.ombor_ol(s["farm_id"])
     if not mahsulotlar:
@@ -476,6 +718,9 @@ async def sotuv_start(message: Message, state: FSMContext):
     s = tekshir(message)
     if not s:
         await message.answer("Avval /start bosib kiring.")
+        return
+    if not ruxsat_bormi(s, "sotuv"):
+        await message.answer("⛔ Sizda bu bo'limga ruxsat yo'q.")
         return
 
     mahsulotlar = [m for m in fdb.ombor_ol(s["farm_id"]) if m.get("turi") in ("Tuxum", "ZotTuxum", "Gosht")]
@@ -519,7 +764,7 @@ async def sotuv_mahsulot(call: CallbackQuery, state: FSMContext):
 async def sotuv_soni(message: Message, state: FSMContext):
     if message.text == "❌ Bekor qilish":
         await state.clear()
-        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu())
+        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
         return
     try:
         soni = float(message.text.replace(",", "."))
@@ -541,7 +786,7 @@ async def sotuv_soni(message: Message, state: FSMContext):
 async def sotuv_narxi(message: Message, state: FSMContext):
     if message.text == "❌ Bekor qilish":
         await state.clear()
-        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu())
+        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
         return
     try:
         narxi = float(message.text.replace(",", "."))
@@ -558,7 +803,7 @@ async def sotuv_narxi(message: Message, state: FSMContext):
 async def sotuv_saqlash(message: Message, state: FSMContext):
     if message.text == "❌ Bekor qilish":
         await state.clear()
-        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu())
+        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
         return
 
     xaridor = "" if message.text.strip() == "-" else message.text.strip()
@@ -582,7 +827,7 @@ async def sotuv_saqlash(message: Message, state: FSMContext):
         f"{data['nomi']}: {data['soni']:g} {data['birlik']}\n"
         f"Narx: {data['narxi']:,.0f} so'm\n"
         f"💰 Jami: <b>{jami:,.0f} so'm</b>",
-        reply_markup=asosiy_menu(), parse_mode="HTML",
+        reply_markup=asosiy_menu(sessions.get(message.from_user.id)), parse_mode="HTML",
     )
 
 
@@ -597,6 +842,9 @@ async def harajat_start(message: Message, state: FSMContext):
     s = tekshir(message)
     if not s:
         await message.answer("Avval /start bosib kiring.")
+        return
+    if not ruxsat_bormi(s, "harajatlar"):
+        await message.answer("⛔ Sizda bu bo'limga ruxsat yo'q.")
         return
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -620,7 +868,7 @@ async def harajat_turi(call: CallbackQuery, state: FSMContext):
 async def harajat_summa(message: Message, state: FSMContext):
     if message.text == "❌ Bekor qilish":
         await state.clear()
-        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu())
+        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
         return
     try:
         summa = float(message.text.replace(",", "").replace(" ", ""))
@@ -637,7 +885,7 @@ async def harajat_summa(message: Message, state: FSMContext):
 async def harajat_saqlash(message: Message, state: FSMContext):
     if message.text == "❌ Bekor qilish":
         await state.clear()
-        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu())
+        await message.answer("Bekor qilindi.", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
         return
 
     izoh = "" if message.text.strip() == "-" else message.text.strip()
@@ -654,7 +902,7 @@ async def harajat_saqlash(message: Message, state: FSMContext):
         f"✅ <b>Harajat saqlandi!</b>\n\n"
         f"{data['turi']}: <b>{data['summa']:,.0f} so'm</b>"
         f"{chr(10) + 'Izoh: ' + izoh if izoh else ''}",
-        reply_markup=asosiy_menu(), parse_mode="HTML",
+        reply_markup=asosiy_menu(sessions.get(message.from_user.id)), parse_mode="HTML",
     )
 
 
@@ -664,7 +912,7 @@ async def harajat_saqlash(message: Message, state: FSMContext):
 @dp.message()
 async def boshqa(message: Message):
     if tekshir(message):
-        await message.answer("Menyudan tanlang 👇", reply_markup=asosiy_menu())
+        await message.answer("Menyudan tanlang 👇", reply_markup=asosiy_menu(sessions.get(message.from_user.id)))
     else:
         await message.answer("Kirish uchun /start bosing.")
 

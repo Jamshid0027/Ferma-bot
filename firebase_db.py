@@ -164,6 +164,18 @@ def kunlik_harakatlar(farm_id, sana):
     }
 
 
+def ishchi_kirish(login, parol):
+    """Ishchi login/parol orqali kirishini tekshiradi. Topilmasa None qaytaradi."""
+    db = get_db()
+    doc = db.collection("ishchiLogin").document((login or "").strip()).get()
+    if not doc.exists:
+        return None
+    data = doc.to_dict()
+    if data.get("parol") != parol:
+        return None
+    return data  # {login, parol, ism, lavozim, ruxsatlar, farmId, farmNomi}
+
+
 def _bugun():
     from datetime import date
     return date.today().isoformat()

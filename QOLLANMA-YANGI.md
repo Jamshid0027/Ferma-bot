@@ -2,6 +2,15 @@
 
 ## Nima o'zgardi
 
+### 0. 👷 Ishchi kirish (YANGI!)
+Endi `/start` bosganda **Egasi** yoki **Ishchi** tanlash tugmalari chiqadi:
+- **Egasi** — email/parol bilan (avvalgidek), to'liq menyu, xabarnomalar oladi
+- **Ishchi** — login/parol bilan (saytda yaratilgan ishchi), faqat **ruxsat berilgan** bo'limlarni ko'radi
+
+Ishchi uchun menyu **dinamik** — masalan faqat "Ombor" va "Harajat" ruxsati bo'lsa, faqat o'sha 2 ta tugma ko'rinadi. Ruxsatsiz bo'limga urinsa: "⛔ Sizda bu bo'limga ruxsat yo'q."
+
+⚠️ **Eslatma:** Xabarnomalar hali ham faqat **egasiga** boradi (ishchilarga emas — avvalgi qaror bo'yicha).
+
 ### 1. 📦 Ombor ko'rinishi yaxshilandi
 - Kasr sonlar to'g'ri ko'rinadi (0.5 kg endi 1 ga aylanmaydi)
 - Har mahsulot uchun: miqdor × narx = jami qiymat
