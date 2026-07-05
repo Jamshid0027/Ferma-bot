@@ -11,7 +11,17 @@ Ishchi uchun menyu **dinamik** — masalan faqat "Ombor" va "Harajat" ruxsati bo
 
 ⚠️ **Eslatma:** Xabarnomalar hali ham faqat **egasiga** boradi (ishchilarga emas — avvalgi qaror bo'yicha).
 
-### 1. 📦 Ombor ko'rinishi yaxshilandi
+### 2. 🔗 Zanjir kuzatuvi (Inkubator → Brooder → Osish → Yetilish → Tuxum/Zot)
+Endi bu bo'limlarda ham o'zgarish bo'lsa xabar keladi:
+- 🥚 Inkubatorga tuxum qo'yilganda (tashqaridan narxi bilan, yoki ombordan)
+- 🐣 Inkubatordan jo'ja chiqarilganda
+- ➕➖ Brooder/O'sish/Yetilish/Tuxum/Zot xonalarida son ortsa yoki kamaysa (masalan sotilganda, o'tkazilganda, nobud bo'lganda)
+
+⚠️ **Eslatma:** Sotuv bo'lganda **2 ta xabar** kelishi mumkin — biri umumiy "Yangi sotuv!" (qancha so'mga), ikkinchisi xonadagi son o'zgargani haqida. Bu ortiqcha emas, ikkalasi turli tafsilot beradi.
+
+⚠️ Bu kuzatuv **taxminiy** ishlaydi — masalan "Inkubator 1 dan Brooder 1-1 ga chiqarildi" kabi bitta jumla o'rniga, ba'zan 2 ta alohida xabar (chiqdi + keldi) kelishi mumkin.
+
+### 3. 📦 Ombor ko'rinishi yaxshilandi
 - Kasr sonlar to'g'ri ko'rinadi (0.5 kg endi 1 ga aylanmaydi)
 - Har mahsulot uchun: miqdor × narx = jami qiymat
 - Pastda umumiy "Ombor jami qiymati"
