@@ -82,7 +82,9 @@ def _royxatni_lugatga(royxat):
 
 
 def _xona_ozgarishi(changes, chat_id, bolim, maydon, bolim_nomi, ikon):
-    """Brooder/Osish/Yetilish/Tuxum/Zot xonalaridagi son o'zgarishini kuzatadi."""
+    """Brooder/Osish/Yetilish/Tuxum/Zot xonalariga YANGI qo'shilgan (keldi) hollarni kuzatadi.
+    Kamayish (chiqdi) sababini bu yerda ko'rsatmaymiz — sababi (nobud/otkazish/goshtga)
+    alohida _tarix_ozgardi funksiyasi orqali ANIQ sabab bilan xabar qilinadi."""
     for change in changes:
         doc_id = change.document.id
         d = change.document.to_dict()
@@ -91,7 +93,6 @@ def _xona_ozgarishi(changes, chat_id, bolim, maydon, bolim_nomi, ikon):
         kalit = (chat_id, bolim, doc_id)
 
         if change.type.name == "ADDED":
-            # Dastlabki yuklashda yoki yangi xona ochilganda — kesh yozamiz, xabar YO'Q
             _oldingi_holat[kalit] = yangi_lugat
             continue
 
@@ -109,10 +110,111 @@ def _xona_ozgarishi(changes, chat_id, bolim, maydon, bolim_nomi, ikon):
                 matn = (f"➕ <b>{xona_nomi}</b> ({bolim_nomi})\n"
                         f"{ikon} {turi}: <b>+{farq:g}</b> ta qo'shildi (jami {yangi:g} ta)")
                 _real_vaqt_xabar(chat_id, matn)
-            elif farq < 0:
-                matn = (f"➖ <b>{xona_nomi}</b> ({bolim_nomi})\n"
-                        f"{ikon} {turi}: <b>{farq:g}</b> ta chiqdi (qoldi {yangi:g} ta)")
+            # farq < 0 holatlari endi bu yerda ko'rsatilmaydi — sababi bilan
+            # pastdagi _tarix_ozgardi funksiyalarida aniq xabar qilinadi
+
+
+def _royxatlangan_tarix_ozgardi(changes, chat_id, maydon, ikon, matn_yasovchi):
+    """Umumiy: {sana, turlar:[{turi, soni/tovuq/xoroz/qayerga}]} formatidagi
+    tarix massivlarini kuzatadi (Brooder/Osish/Yetilish chiqarishTarix)."""
+    for change in changes:
+        doc_id = change.document.id
+        d = change.document.to_dict()
+        xona_nomi = d.get("nomi", "")
+        royxat = d.get(maydon) or []
+        kalit = (chat_id, f"tarix_{maydon}", doc_id)
+
+        if change.type.name == "ADDED":
+            _oldingi_holat[kalit] = len(royxat)
+            continue
+        if change.type.name != "MODIFIED":
+            continue
+
+        eski_len = min(_oldingi_holat.get(kalit, 0), len(royxat))
+        _oldingi_holat[kalit] = len(royxat)
+
+        for yozuv in royxat[eski_len:]:
+            for t in (yozuv.get("turlar") or []):
+                matn = matn_yasovchi(xona_nomi, t)
+                if matn:
+                    _real_vaqt_xabar(chat_id, matn)
+
+
+def _sodda_tarix_ozgardi(changes, chat_id, maydon, matn_yasovchi):
+    """Har bir yozuv o'zi tekis (nested 'turlar' emas) tarix massivlari uchun
+    (Brooder/Osish nobudTarix, Tuxum/Zot chiqarishTarix)."""
+    for change in changes:
+        doc_id = change.document.id
+        d = change.document.to_dict()
+        xona_nomi = d.get("nomi", "")
+        royxat = d.get(maydon) or []
+        kalit = (chat_id, f"tarix_{maydon}", doc_id)
+
+        if change.type.name == "ADDED":
+            _oldingi_holat[kalit] = len(royxat)
+            continue
+        if change.type.name != "MODIFIED":
+            continue
+
+        eski_len = min(_oldingi_holat.get(kalit, 0), len(royxat))
+        _oldingi_holat[kalit] = len(royxat)
+
+        for yozuv in royxat[eski_len:]:
+            matn = matn_yasovchi(xona_nomi, yozuv)
+            if matn:
                 _real_vaqt_xabar(chat_id, matn)
+
+
+def _nobud_xabar(xona_nomi, yozuv):
+    turi = yozuv.get("turi", "")
+    soni = yozuv.get("soni", 0) or 0
+    if soni <= 0:
+        return None
+    return f"☠️ <b>{xona_nomi}</b> — Nobud belgilandi\n{turi}: <b>{soni:g}</b> ta"
+
+
+def _brooder_otkazish_xabar(xona_nomi, t):
+    turi = t.get("turi", "")
+    soni = t.get("soni", 0) or 0
+    if soni <= 0:
+        return None
+    return (f"🔄 <b>{xona_nomi}</b> (Brooder)\n"
+            f"{turi}: <b>{soni:g}</b> ta O'sish davriga o'tkazildi")
+
+
+def _osish_otkazish_xabar(xona_nomi, t):
+    turi = t.get("turi", "")
+    tovuq = t.get("tovuq", 0) or 0
+    xoroz = t.get("xoroz", 0) or 0
+    if tovuq <= 0 and xoroz <= 0:
+        return None
+    qismlar = []
+    if tovuq > 0:
+        qismlar.append(f"🐔 {tovuq:g} tovuq")
+    if xoroz > 0:
+        qismlar.append(f"🐓 {xoroz:g} xoroz")
+    return (f"🔄 <b>{xona_nomi}</b> (Osish davri)\n"
+            f"{turi}: {' + '.join(qismlar)} Yetilishga o'tkazildi")
+
+
+def _yetilish_otkazish_xabar(xona_nomi, t):
+    turi = t.get("turi", "")
+    soni = t.get("soni", 0) or 0
+    qayerga = t.get("qayerga", "")
+    if soni <= 0:
+        return None
+    return (f"🔄 <b>{xona_nomi}</b> (Yetilish)\n"
+            f"{turi}: <b>{soni:g}</b> ta {qayerga} xonasiga o'tkazildi")
+
+
+def _goshtga_xabar(xona_nomi, yozuv):
+    turi = yozuv.get("turi", "")
+    soni = yozuv.get("soni", 0) or 0
+    kg = yozuv.get("kg", 0) or 0
+    if soni <= 0:
+        return None
+    return (f"🥩 <b>{xona_nomi}</b> — Go'shtga (so'yildi)\n"
+            f"{turi}: <b>{soni:g}</b> ta ({kg:g} kg)")
 
 
 def _inkubator_ozgardi(changes, chat_id):
@@ -272,11 +374,39 @@ def tinglashni_boshlash(chat_id, farm_id):
         _inkubator_ozgardi(changes, chat_id)
     watchers.append(db.collection("farms").document(farm_id).collection("inkubatorlar").on_snapshot(inkubator_cb))
 
-    # --- Zanjirdagi qolgan xonalar (Brooder, Osish, Yetilish, Tuxum, Zot) ---
+    # --- Zanjirdagi qolgan xonalar (Brooder, Osish, Yetilish, Tuxum, Zot) - faqat "keldi" ---
     for kolleksiya, maydon, bolim_nomi, ikon in KUZATILUVCHI_XONALAR:
         def qosh_cb(col_snap, changes, read_time, k=kolleksiya, m=maydon, bn=bolim_nomi, ik=ikon):
             _xona_ozgarishi(changes, chat_id, k, m, bn, ik)
         watchers.append(db.collection("farms").document(farm_id).collection(kolleksiya).on_snapshot(qosh_cb))
+
+    # --- Aniq sababli "chiqdi" xabarlari: Nobud (Brooder, Osish) ---
+    for kolleksiya in ("brooder", "osishDavri"):
+        def nobud_cb(col_snap, changes, read_time, k=kolleksiya):
+            _sodda_tarix_ozgardi(changes, chat_id, "nobudTarix", _nobud_xabar)
+        watchers.append(db.collection("farms").document(farm_id).collection(kolleksiya).on_snapshot(nobud_cb))
+
+    # --- Brooder -> Osish o'tkazish ---
+    def brooder_otkaz_cb(col_snap, changes, read_time):
+        _royxatlangan_tarix_ozgardi(changes, chat_id, "chiqarishTarix", "🐤", _brooder_otkazish_xabar)
+    watchers.append(db.collection("farms").document(farm_id).collection("brooder").on_snapshot(brooder_otkaz_cb))
+
+    # --- Osish -> Yetilish o'tkazish ---
+    def osish_otkaz_cb(col_snap, changes, read_time):
+        _royxatlangan_tarix_ozgardi(changes, chat_id, "chiqarishTarix", "🐔", _osish_otkazish_xabar)
+    watchers.append(db.collection("farms").document(farm_id).collection("osishDavri").on_snapshot(osish_otkaz_cb))
+
+    # --- Yetilish -> Tuxum/Zot o'tkazish ---
+    for kolleksiya in ("yetilishTovuq", "yetilishXoroz"):
+        def yetilish_otkaz_cb(col_snap, changes, read_time, k=kolleksiya):
+            _royxatlangan_tarix_ozgardi(changes, chat_id, "chiqarishTarix", "🔄", _yetilish_otkazish_xabar)
+        watchers.append(db.collection("farms").document(farm_id).collection(kolleksiya).on_snapshot(yetilish_otkaz_cb))
+
+    # --- Tuxum/Zot -> Go'shtga (so'yish) ---
+    for kolleksiya in ("tuxumXona", "zotXona"):
+        def gosht_cb(col_snap, changes, read_time, k=kolleksiya):
+            _sodda_tarix_ozgardi(changes, chat_id, "chiqarishTarix", _goshtga_xabar)
+        watchers.append(db.collection("farms").document(farm_id).collection(kolleksiya).on_snapshot(gosht_cb))
 
     faol_tinglovchilar[chat_id] = watchers
     logging.info(f"Xabarnoma tinglovchilari ishga tushdi: chat={chat_id}, farm={farm_id}, jami={len(watchers)} kolleksiya")
@@ -652,21 +782,21 @@ async def hisobot(message: Message):
 
     h = fdb.hisobot_ol(s["farm_id"])
     matn = f"📊 <b>HISOBOT — {s['farm_nomi']}</b>\n\n"
-    matn += f"💰 Jami daromad: <b>{h['daromad']:,} so'm</b>\n"
-    matn += f"💸 Jami harajat: <b>{h['harajat']:,} so'm</b>\n"
+    matn += f"💰 Jami daromad: <b>{h['daromad']:,.0f} so'm</b>\n"
+    matn += f"💸 Jami harajat: <b>{h['harajat']:,.0f} so'm</b>\n"
     foyda_belgi = "🟢" if h["foyda"] >= 0 else "🔴"
-    matn += f"{foyda_belgi} Sof foyda: <b>{h['foyda']:,} so'm</b>\n\n"
+    matn += f"{foyda_belgi} Sof foyda: <b>{h['foyda']:,.0f} so'm</b>\n\n"
 
     if h["daromad_turi"]:
         matn += "<b>Daromad tarkibi:</b>\n"
         for t, v in h["daromad_turi"].items():
-            matn += f"  • {t}: {v:,} so'm\n"
+            matn += f"  • {t}: {v:,.0f} so'm\n"
         matn += "\n"
 
     if h["harajat_turi"]:
         matn += "<b>Harajat tarkibi:</b>\n"
         for t, v in h["harajat_turi"].items():
-            matn += f"  • {t}: {v:,} so'm\n"
+            matn += f"  • {t}: {v:,.0f} so'm\n"
 
     if h["daromad"] == 0 and h["harajat"] == 0:
         matn += "\n<i>Hali ma'lumot yo'q.</i>"
