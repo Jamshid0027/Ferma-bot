@@ -134,8 +134,9 @@ def _royxatlangan_tarix_ozgardi(changes, chat_id, maydon, ikon, matn_yasovchi):
         _oldingi_holat[kalit] = len(royxat)
 
         for yozuv in royxat[eski_len:]:
+            bajardi = yozuv.get("bajardi")
             for t in (yozuv.get("turlar") or []):
-                matn = matn_yasovchi(xona_nomi, t)
+                matn = matn_yasovchi(xona_nomi, t, bajardi)
                 if matn:
                     _real_vaqt_xabar(chat_id, matn)
 
@@ -165,24 +166,30 @@ def _sodda_tarix_ozgardi(changes, chat_id, maydon, matn_yasovchi):
                 _real_vaqt_xabar(chat_id, matn)
 
 
+def _kim_qatori(bajardi):
+    if bajardi and str(bajardi).strip():
+        return f"\n🧑‍🌾 Kim: {bajardi}"
+    return ""
+
+
 def _nobud_xabar(xona_nomi, yozuv):
     turi = yozuv.get("turi", "")
     soni = yozuv.get("soni", 0) or 0
     if soni <= 0:
         return None
-    return f"☠️ <b>{xona_nomi}</b> — Nobud belgilandi\n{turi}: <b>{soni:g}</b> ta"
+    return f"☠️ <b>{xona_nomi}</b> — Nobud belgilandi\n{turi}: <b>{soni:g}</b> ta{_kim_qatori(yozuv.get('bajardi'))}"
 
 
-def _brooder_otkazish_xabar(xona_nomi, t):
+def _brooder_otkazish_xabar(xona_nomi, t, bajardi=None):
     turi = t.get("turi", "")
     soni = t.get("soni", 0) or 0
     if soni <= 0:
         return None
     return (f"🔄 <b>{xona_nomi}</b> (Brooder)\n"
-            f"{turi}: <b>{soni:g}</b> ta O'sish davriga o'tkazildi")
+            f"{turi}: <b>{soni:g}</b> ta O'sish davriga o'tkazildi{_kim_qatori(bajardi)}")
 
 
-def _osish_otkazish_xabar(xona_nomi, t):
+def _osish_otkazish_xabar(xona_nomi, t, bajardi=None):
     turi = t.get("turi", "")
     tovuq = t.get("tovuq", 0) or 0
     xoroz = t.get("xoroz", 0) or 0
@@ -194,17 +201,17 @@ def _osish_otkazish_xabar(xona_nomi, t):
     if xoroz > 0:
         qismlar.append(f"🐓 {xoroz:g} xoroz")
     return (f"🔄 <b>{xona_nomi}</b> (Osish davri)\n"
-            f"{turi}: {' + '.join(qismlar)} Yetilishga o'tkazildi")
+            f"{turi}: {' + '.join(qismlar)} Yetilishga o'tkazildi{_kim_qatori(bajardi)}")
 
 
-def _yetilish_otkazish_xabar(xona_nomi, t):
+def _yetilish_otkazish_xabar(xona_nomi, t, bajardi=None):
     turi = t.get("turi", "")
     soni = t.get("soni", 0) or 0
     qayerga = t.get("qayerga", "")
     if soni <= 0:
         return None
     return (f"🔄 <b>{xona_nomi}</b> (Yetilish)\n"
-            f"{turi}: <b>{soni:g}</b> ta {qayerga} xonasiga o'tkazildi")
+            f"{turi}: <b>{soni:g}</b> ta {qayerga} xonasiga o'tkazildi{_kim_qatori(bajardi)}")
 
 
 def _goshtga_xabar(xona_nomi, yozuv):
@@ -214,7 +221,7 @@ def _goshtga_xabar(xona_nomi, yozuv):
     if soni <= 0:
         return None
     return (f"🥩 <b>{xona_nomi}</b> — Go'shtga (so'yildi)\n"
-            f"{turi}: <b>{soni:g}</b> ta ({kg:g} kg)")
+            f"{turi}: <b>{soni:g}</b> ta ({kg:g} kg){_kim_qatori(yozuv.get('bajardi'))}")
 
 
 def _inkubator_ozgardi(changes, chat_id):
@@ -301,12 +308,12 @@ def _ombor_harakat_ozgardi(changes, chat_id, farm_id):
             qayer = f"\n📍 {d.get('qayerdan')}" if d.get("qayerdan") else ""
             matn = (f"📥 <b>Omborga kirim tushdi</b>\n"
                     f"{d.get('nomi')}: {miqdor:g} {d.get('birlik','dona')}{qayer}\n"
-                    f"💰 {qiymat:,.0f} so'mlik")
+                    f"💰 {qiymat:,.0f} so'mlik{_kim_qatori(d.get('bajardi'))}")
         else:
             qayer = f"\n📍 {d.get('qayerga')}" if d.get("qayerga") else ""
             matn = (f"📤 <b>Ombordan chiqim bo'ldi</b>\n"
                     f"{d.get('nomi')}: {miqdor:g} {d.get('birlik','dona')}{qayer}\n"
-                    f"💰 {qiymat:,.0f} so'mlik")
+                    f"💰 {qiymat:,.0f} so'mlik{_kim_qatori(d.get('bajardi'))}")
         _real_vaqt_xabar(chat_id, matn)
 
 
@@ -318,10 +325,10 @@ def _sotuv_ozgardi(changes, chat_id, farm_id):
         soni = d.get("soni", 0) or 0
         narxi = d.get("narxi", 0) or 0
         jami = d.get("jami", soni * narxi) or 0
-        xaridor = f"\n👤 {d.get('xaridorIsmi')}" if d.get("xaridorIsmi") else ""
+        xaridor = f"\n👤 Xaridor: {d.get('xaridorIsmi')}" if d.get("xaridorIsmi") else ""
         matn = (f"💰 <b>Yangi sotuv!</b>\n"
                 f"{d.get('nomi')}: {soni:g} ta × {narxi:,.0f} so'mdan\n"
-                f"Jami: <b>{jami:,.0f} so'm</b>{xaridor}")
+                f"Jami: <b>{jami:,.0f} so'm</b>{xaridor}{_kim_qatori(d.get('bajardi'))}")
         _real_vaqt_xabar(chat_id, matn)
 
 
@@ -332,7 +339,7 @@ def _harajat_ozgardi(changes, chat_id, farm_id):
         d = change.document.to_dict()
         izoh = f"\n📝 {d.get('izoh')}" if d.get("izoh") else ""
         matn = (f"💸 <b>Yangi harajat</b>\n"
-                f"{d.get('turi')}: <b>{d.get('summa', 0):,.0f} so'm</b>{izoh}")
+                f"{d.get('turi')}: <b>{d.get('summa', 0):,.0f} so'm</b>{izoh}{_kim_qatori(d.get('bajardi'))}")
         _real_vaqt_xabar(chat_id, matn)
 
 
